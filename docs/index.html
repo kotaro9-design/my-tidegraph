@@ -3,6 +3,7 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
+<script>try{var t=localStorage.getItem('tide_theme');if(t==='light'||t==='dark'||t==='gray')document.documentElement.dataset.theme=t}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>my tide-graph</title>
 <meta name="author" content="kotaro9">
@@ -43,7 +44,7 @@
   --font: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme]) {
     color-scheme: dark;
     --bg: #111110;
     --surface: #1a1a19;
@@ -57,7 +58,6 @@
     --pred-soft: rgba(57, 135, 229, .14);
     --obs: #d95926;
     --river: #199e70;
-  --pres: #9d8cf0;
     --pres: #9d8cf0;
     --warn: #ff7b72;
     --accent: #3987e5;
@@ -82,6 +82,7 @@
   --pred-soft: rgba(57, 135, 229, .14);
   --obs: #d95926;
   --river: #199e70;
+  --pres: #9d8cf0;
   --warn: #ff7b72;
   --accent: #3987e5;
   --night: rgba(0, 0, 0, .32);
@@ -89,6 +90,29 @@
   --grid-strong: #55554f;
   --mazume-ink: #f0b84a;
   --moon: #9085e9;
+}
+:root[data-theme="gray"] {
+  color-scheme: dark;
+  --bg: #3a3f44;
+  --surface: #454b51;
+  --surface-2: #4e555b;
+  --border: #5a6168;
+  --grid: #50575d;
+  --text: #eef1f3;
+  --text-2: #d3d9dd;
+  --text-3: #b3bbc2;
+  --pred: #5b9ded;
+  --pred-soft: rgba(91, 157, 237, .16);
+  --obs: #f07a45;
+  --river: #2fbf8a;
+  --pres: #ada1f3;
+  --warn: #ff8a80;
+  --accent: #5b9ded;
+  --night: rgba(0, 0, 0, .22);
+  --mazume: rgba(214, 145, 0, .30);
+  --grid-strong: #6e767d;
+  --mazume-ink: #f3c062;
+  --moon: #a89ff2;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); -webkit-text-size-adjust: 100%; }
@@ -295,8 +319,8 @@ footer a { color: var(--text-2); }
 .omap-list .nm { flex: 1; min-width: 0; }
 .omap-list .use { color: var(--text-3); font-size: 11px; }
 .omap-list .d { flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .wtl-map img { filter: invert(1) hue-rotate(180deg) brightness(.8) contrast(.9); } }
-:root[data-theme="dark"] .wtl-map img { filter: invert(1) hue-rotate(180deg) brightness(.8) contrast(.9); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .wtl-map img { filter: invert(1) hue-rotate(180deg) brightness(.8) contrast(.9); } }
+:root[data-theme="dark"] .wtl-map img, :root[data-theme="gray"] .wtl-map img { filter: invert(1) hue-rotate(180deg) brightness(.8) contrast(.9); }
 
 /* 釣果記録 */
 .cf-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
@@ -425,8 +449,8 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .mp-gps { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: #2a78d6; border: 2px solid #fff; box-shadow: 0 0 0 6px rgba(42,120,214,.25); }
 .mp-map .leaflet-tooltip { font: 12px var(--font); padding: 2px 6px; }
 .mp-map .leaflet-tooltip.hl { font-weight: 700; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mp-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.8) contrast(.9); } }
-:root[data-theme="dark"] .mp-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.8) contrast(.9); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme]) .mp-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.8) contrast(.9); } }
+:root[data-theme="dark"] .mp-map .leaflet-tile-pane, :root[data-theme="gray"] .mp-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.8) contrast(.9); }
 </style>
 </head>
 <body data-st="" data-app="https://kotaro9-design.github.io/my-tidegraph/">
@@ -631,6 +655,15 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 
   <section class="settings" aria-label="表示の設定">
     <div class="settings-h">表示の設定</div>
+    <div class="foot-row">
+      <span>画面の色</span>
+      <select id="themeSel" class="river-sel" aria-label="画面の色">
+        <option value="auto">ブラウザの設定</option>
+        <option value="light">ライト</option>
+        <option value="dark">ダーク</option>
+        <option value="gray">グレー</option>
+      </select>
+    </div>
     <div class="foot-row">
       <span>高さの基準</span>
       <div class="seg" id="datumSeg" role="group" aria-label="高さの基準">
@@ -890,6 +923,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     <h3 id="g-setting">表示の設定</h3>
     <p>画面の下のほう（風のカードの下）にあります。</p>
     <dl>
+      <dt>画面の色</dt><dd>「ブラウザの設定」（スマホ・パソコンのライト／ダークの設定に合わせる）・「ライト」・「ダーク」・「グレー」から選べます（設定は端末に保存されます）。</dd>
       <dt>推算・満干潮の地点</dt><dd>推算潮位・満潮・干潮・潮の動きは、気象庁の潮位表の地点（全国約240）のうち、現在地から一番近い地点を自動で使います。ここで別の地点を選ぶこともできます。実測（観測潮位）は画面左上の潮位観測所の値です。潮位偏差は潮位観測所の実測と、その観測所自身の推算の差で、点線の偏差補正予測は「推算の地点の推算＋潮位観測所の偏差」です。「実測なし」の地点は潮位表だけの地点です。</dd>
       <dt>高さの基準</dt><dd>「潮位表基準面」は潮位表や釣り情報で一般的な高さ（ほぼ最低の潮位が0）。「TP」は東京湾平均海面が0の高さで、河川水位と比べるときに使います。</dd>
       <dt>河川水位・水質の表示</dt><dd>グラフに近くの川の水位を重ねるか、近くの水質観測所の水温・塩分濃度を表示するかどうか。初めて使うときは「非表示」です。河口や川の近くで釣るときは「表示」にしてください（設定は端末に保存されます）。</dd>
@@ -994,7 +1028,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   'use strict';
   var HOUR = 3600e3, MIN = 60e3, DAY = 24 * HOUR, JST = 9 * HOUR;
   // バージョン（更新したら CHANGELOG.md にも書く）
-  var APP_VERSION = '2.6.1', APP_DATE = '2026-12-12';
+  var APP_VERSION = '2.7.0', APP_DATE = '2026-12-12';
   var DEFAULT_ST = '124431'; // 東京
   var REFRESH_MS = 5 * MIN;
   var RIVER_REFRESH_MS = 10 * MIN;
@@ -3779,6 +3813,30 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     setRiverOn(b.dataset.r === '1');
     loadMapLists();
   };
+  // 画面の色（ブラウザの設定・ライト・ダーク・グレー）。<html data-theme> で CSS の変数を切り替える（ブラウザの設定のときは属性なし）。
+  // 読み込みの最初は <head> の小さなスクリプトが当てる。グラフ・地図の印は CSS の変数を読んで描くので描き直す
+  var THEMES = ['auto', 'light', 'dark', 'gray'], THEME_BG = { light: '#f4f4f2', dark: '#111110', gray: '#3a3f44' };
+  function applyTheme(t) {
+    var r = document.documentElement;
+    if (t === 'auto') delete r.dataset.theme; else r.dataset.theme = t;
+    // アドレスバー・ステータスバーの色（media 付きの2つ。ブラウザの設定のときは元の色に戻す）
+    Array.prototype.forEach.call(document.querySelectorAll('meta[name="theme-color"]'), function (m) {
+      if (m.dataset.c == null) m.dataset.c = m.content;
+      m.content = t === 'auto' ? m.dataset.c : THEME_BG[t];
+    });
+  }
+  function setTheme(t) {
+    if (THEMES.indexOf(t) < 0) t = 'auto';
+    if (t === 'auto') { try { localStorage.removeItem('tide_theme'); } catch (e) { /* ignore */ } } else save('theme', t);
+    applyTheme(t);
+    if (S.data) drawCharts();
+    renderWind(); syncMapSoon();
+  }
+  (function () {
+    var t = load('theme'); if (THEMES.indexOf(t) < 0) t = 'auto';
+    $('themeSel').value = t; applyTheme(t);
+  })();
+  $('themeSel').addEventListener('change', function () { track('f', 'theme_' + this.value); setTheme(this.value); });
   $('datumSeg').onclick = function (ev) {
     var b = ev.target.closest('button'); if (!b || b.disabled) return;
     S.datum = b.dataset.d; save('datum', S.datum); renderAll();
