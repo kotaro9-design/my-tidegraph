@@ -60,16 +60,28 @@ function __siteOf(u) {
     : /files\/master\//.test(u) ? 'master' : /files\/map\//.test(u) ? 'map' : 'other';
   return host + '/' + kind;
 }
-// 同じ拠点（実行環境）で同時に同じものを取りに行くときは、1回の取得を分け合う
+// 同じ拠点（実行環境）で同時に同じものを取りに行くときは、1回の取得を分け合う。
+// ただし取得はそれを始めた呼び出しのもので、その呼び出しが打ち切られる（利用者が閉じた・再読み込みした）と
+// 取得も止まり、待っていたほかの呼び出しまで失敗する。始めた側の後片付け（一覧から外す）も走らないことがあり、
+// 同じ拠点で同じデータの呼び出しが数分続けて失敗していた（2026-12-12）。そこで、分け合った取得が失敗したときや、
+// 取得の時間切れより長く残っているときは、一覧から外して自分で取り直す
 const __INFLIGHT = new Map();
+const INFLIGHT_STALE_MS = 15000;   // KV（3秒）＋取得の時間切れ（10秒）より長い
 // 1件取る。KV（共有）→ 相手サイトの順。404 は null、失敗は例外
 function __get(u, env, stat) {
   const k = (__ttlFor(u).key || u);
-  const p = __INFLIGHT.get(k);
-  if (p) { stat.kv++; return p; }
-  const q = __get1(u, env, stat);
-  __INFLIGHT.set(k, q);
-  q.then(() => __INFLIGHT.delete(k), () => __INFLIGHT.delete(k));
+  const e = __INFLIGHT.get(k);
+  if (e && Date.now() - e.t < INFLIGHT_STALE_MS) {
+    stat.kv++;
+    return e.p.catch(() => {
+      if (__INFLIGHT.get(k) === e) __INFLIGHT.delete(k);
+      return __get1(u, env, stat);
+    });
+  }
+  const q = __get1(u, env, stat), mine = { p: q, t: Date.now() };
+  __INFLIGHT.set(k, mine);
+  const done = () => { if (__INFLIGHT.get(k) === mine) __INFLIGHT.delete(k); };
+  q.then(done, done);
   return q;
 }
 // 待つ時間の上限。相手が応答しないと取得が終わらず、画面の読み込みが止まり、同じデータを待つ後の呼び出しも止まるため
