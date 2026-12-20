@@ -1,6 +1,7 @@
 README.md
 icon*.svg
 icon*.png
+og-image.png
 .clasp.json
 **/.git/**
 docs/**

@@ -22,7 +22,6 @@ var CACHE_VER = 'v4_';
 var JCG = 'https://www1.kaiho.mlit.go.jp/TIDE/gauge/';
 var RIVER = 'https://www.river.go.jp/kawabou/file/';
 var RIVER_TIME_TTL = 600;   // 最新の観測時刻の確認は10分ごと（データが10分ごと。川の防災情報への負担を減らす）
-var OPEN_METEO = 'https://api.open-meteo.com/v1/forecast';
 var AMEDAS = 'https://www.jma.go.jp/bosai/amedas/';
 var FORECAST = 'https://www.jma.go.jp/bosai/forecast/';
 var GSI_REVGEO = 'https://mreversegeocoder.gsi.go.jp/reverse-geocoder/LonLatToAddress';
@@ -215,19 +214,11 @@ function getTideData(code, dateStr, predSc) {
   var obs = loadObs_(code, start, Math.min(now, base + 2 * DAY), now);
 
   // --- 速報（海上保安庁 リアルタイム験潮データ。気象庁の公開より約20分早い）
-  var rt = null, near = null;
+  var rt = null;
   if (now >= start && now < base + 2 * DAY) {
-    try {
+try {
       if (station.jcg) rt = jcgRealtime_(station.jcg, obs);
-      else if (station.jn) near = nearRealtime_(station, now);
     } catch (e) { rethrowNeed_(e); /* 速報が取れなくても気象庁のデータは返す */ }
-    // この地点の観測が止まっている（配信停止・欠測）ときは、近くの更新されている地点の偏差を使う
-    var lastT = obs.tide.length ? obs.start + (obs.tide.length - 1) * obs.step : 0;
-    if (rt && rt.pts.length) lastT = Math.max(lastT, rt.pts[rt.pts.length - 1][0]);
-    if (near) lastT = Math.max(lastT, near.t);
-    if (now - lastT > 40 * 60000) {
-      try { near = freshNeighbor_(station, now) || near; } catch (e) { rethrowNeed_(e); }
-    }
   }
 
   // 推算の地点が潮位観測所と別のとき：その地点の潮位表
@@ -242,8 +233,7 @@ function getTideData(code, dateStr, predSc) {
     ext: ext,
     offset: offset,
     obs: obs,
-    rt: rt,
-    near: near
+    rt: rt
   };
 }
 
@@ -701,62 +691,6 @@ function parseJcg_(html) {
 }
 
 /**
- * 海上保安庁の速報が無い地点（港湾局の検潮所など）向けに、
- * 近くの速報のある地点の最新の潮位偏差を返す。
- */
-function nearRealtime_(station, now) {
-  var ns = getStations().filter(function (s) { return s.c === station.jn; })[0];
-  if (!ns || !ns.jcg) return null;
-  var day0 = jstMidnight_(ymd_(now)) - DAY;
-  var r = jcgRealtime_(ns.jcg, loadObs_(ns.c, day0, now, now));
-  if (!r || !r.pts.length) return null;
-  var p = r.pts[r.pts.length - 1];
-  var astro = loadAstro_(ns.c, [day0, day0 + DAY, day0 + 2 * DAY]);
-  var a = catmullRom_(astro, (p[0] - day0) / HOUR);
-  if (a == null) return null;
-  return {
-    src: ns.n,
-    dist: Math.round(distKm_(station.lat, station.lon, ns.lat, ns.lon) * 10) / 10,
-    t: p[0],
-    dep: Math.round((p[1] - a) * 10) / 10
-  };
-}
-
-/**
- * 40km 以内で、気象庁の実測が30分以内に更新されている最寄りの地点の最新の潮位偏差（直近10分平均）。
- * 観測が止まった地点の「現在の推定」と偏差補正予測に使う。
- */
-function freshNeighbor_(station, now) {
-  var day0 = jstMidnight_(ymd_(now)) - DAY;
-  var cand = getStations().filter(function (s) { return s.c !== station.c && !s.miss; })
-    .map(function (s) { return { s: s, d: distKm_(station.lat, station.lon, s.lat, s.lon) }; })
-    .filter(function (x) { return x.d < 40; })
-    .sort(function (a, b) { return a.d - b.d; }).slice(0, 4);
-  for (var i = 0; i < cand.length; i++) {
-    var o = loadObs_(cand[i].s.c, day0, now, now), n = o.tide.length;
-    if (!n) continue;
-    var t = o.start + (n - 1) * o.step;
-    if (now - t > 30 * 60000) continue;
-    var sum = 0, k = 0;
-    for (var j = n - 1; j >= Math.max(0, n - 10); j--) if (o.dep[j] != null) { sum += o.dep[j]; k++; }
-    if (!k) continue;
-    return { src: cand[i].s.n, dist: Math.round(cand[i].d * 10) / 10, t: t, dep: Math.round(sum / k * 10) / 10, fallback: true };
-  }
-  return null;
-}
-
-/** 等間隔の値列を x（添字の実数）で Catmull-Rom 補間 */
-function catmullRom_(v, x) {
-  var i = Math.floor(x), t = x - i;
-  var p = [v[i - 1], v[i], v[i + 1], v[i + 2]];
-  if (p[1] == null || p[2] == null) return null;
-  if (p[0] == null) p[0] = 2 * p[1] - p[2];
-  if (p[3] == null) p[3] = 2 * p[2] - p[1];
-  return 0.5 * ((2 * p[1]) + (-p[0] + p[2]) * t + (2 * p[0] - 5 * p[1] + 4 * p[2] - p[3]) * t * t +
-    (-p[0] + 3 * p[1] - 3 * p[2] + p[3]) * t * t * t);
-}
-
-/**
  * 指定位置の天気（気象庁 天気予報）と風（最寄りアメダスの実況）。
  * @param {number} lat
  * @param {number} lon
@@ -773,9 +707,8 @@ function getWeather(lat, lon, c20) {
 }
 
 /**
- * 風の推移と予報（指定日の 0〜24 時）。
+ * 風の推移（指定日の 0〜24 時）。fc は古い画面向けに空で返す。
  *  - 実況：最寄りのアメダス（風を観測している地点）の毎正時の値
- *  - 予報：Open-Meteo（気象庁 MSM/GSM モデル、地点の毎時値）
  * @param {number} lat
  * @param {number} lon
  * @param {string=} dateStr 'YYYY-MM-DD'（省略時は今日）
@@ -815,30 +748,12 @@ function getWind(lat, lon, dateStr) {
     }
   } catch (e) { rethrowNeed_(e); out.obsError = String(e.message || e); }
 
-  // 予報（Open-Meteo）
-  try {
-    var key = 'om_' + lat.toFixed(2) + '_' + lon.toFixed(2);
-    var url = OPEN_METEO + '?latitude=' + lat.toFixed(4) + '&longitude=' + lon.toFixed(4) +
-      '&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&timezone=Asia%2FTokyo' +
-      '&models=jma_seamless&past_days=2&forecast_days=4';
-    var j = JSON.parse(cachedText_(key, 1800, url));
-    // 実際に使われたモデルの格子点（Open-Meteo が返す）。画面でどこの値かを示すため
-    if (j.latitude != null) out.grid = { lat: j.latitude, lon: j.longitude, dist: Math.round(distKm_(lat, lon, j.latitude, j.longitude) * 10) / 10 };
-    var hr = j.hourly || {};
-    (hr.time || []).forEach(function (t, k) {
-      var ms = Date.parse(t + ':00+09:00');
-      if (ms < base || ms > base + DAY) return;
-      var sp = hr.wind_speed_10m[k];
-      if (sp == null) return;
-      out.fc.push([ms, Math.round(sp * 10) / 10, hr.wind_direction_10m[k], hr.wind_gusts_10m ? hr.wind_gusts_10m[k] : null]);
-    });
-  } catch (e) { rethrowNeed_(e); out.fcError = String(e.message || e); }
   return out;
 }
 
 /**
  * 指定位置の気圧：最寄りの気圧を観測しているアメダス（80km 以内、山頂は除く）の直近48時間の海面気圧（10分ごと）と、
- * Open-Meteo（気象庁モデル）の推移・予報（1時間ごと、前後3日）。
+ * fc は古い画面向けに空で返す。
  * 利用者ごとに気象庁から取らず、サーバーのキャッシュで共有する（過去の3時間ごとのファイルは変わらないので長く持つ）
  */
 function getPressure(lat, lon) {
@@ -872,15 +787,6 @@ function getPressure(lat, lon) {
       out.obs.sort(function (a, b) { return a[0] - b[0]; });
     }
   } catch (e) { rethrowNeed_(e); out.obsError = String(e.message || e); }
-  try {
-    // 約1km単位に丸めて、近くの利用者と共有する
-    var la = lat.toFixed(2), lo = lon.toFixed(2);
-    var j = JSON.parse(cachedText_('om_p_' + la + '_' + lo, 1800, OPEN_METEO + '?latitude=' + la + '&longitude=' + lo +
-      '&hourly=pressure_msl&past_days=3&forecast_days=3&models=jma_seamless&timeformat=unixtime&timezone=GMT'));
-    if (j.latitude != null) out.grid = { lat: j.latitude, lon: j.longitude, dist: Math.round(distKm_(lat, lon, j.latitude, j.longitude) * 10) / 10 };
-    var h = j.hourly || {};
-    (h.time || []).forEach(function (t, i) { if (h.pressure_msl[i] != null) out.fc.push([t * 1000, h.pressure_msl[i]]); });
-  } catch (e) { rethrowNeed_(e); out.fcError = String(e.message || e); }
   return out;
 }
 
@@ -1128,7 +1034,7 @@ function datumOffset_(days, rows, astro) {
 // ブラウザから渡された本文は偽物の可能性があるので、その利用者への応答にだけ使い、共有キャッシュには入れない。
 // 地点一覧・年間の推算などの長く使い回す基本データ（/const/ 以下や潮位表）はサーバーで取得して共有する。
 // ※ www.river.go.jp は CDN のキャッシュ応答に CORS ヘッダーが付かないことがあるため、サーバーで取得してキャッシュする
-var CLIENT_HOSTS = ['www.jma.go.jp', 'api.open-meteo.com', 'mreversegeocoder.gsi.go.jp'];
+var CLIENT_HOSTS = ['www.jma.go.jp', 'mreversegeocoder.gsi.go.jp'];
 var PRE = null;        // ブラウザから渡された { url: 本文 | null(404) | {err:1}(ブラウザで取れなかった) }
 var FROM_PRE = false;  // この処理でブラウザから渡された本文を使ったか（使ったら共有キャッシュに入れない）
 

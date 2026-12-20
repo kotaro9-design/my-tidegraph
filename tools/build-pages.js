@@ -9,6 +9,7 @@ const OUT = path.join(ROOT, 'docs');
 const API = 'https://script.google.com/macros/s/AKfycbxqSwgZb3ulIir7BVRTHzDGkPbNWjk0jAVC-WPlZcBkvSfHnCl1IpdAVT7d0gxxPZcW6A/exec';
 const SITE = 'https://kotaro9-design.github.io/my-tidegraph/';
 const NAME = 'my tide-graph';
+const DESCRIPTION = '潮汐予測と実測潮位を重ねて表示する釣り人向けアプリ';
 
 let html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const rep = (a, b) => { if (!html.includes(a)) throw new Error('見つかりません: ' + a); html = html.replace(a, b); };
@@ -22,7 +23,15 @@ if (/<\?/.test(html)) throw new Error('テンプレートの記法が残って�
 rep('<meta name="author" content="kotaro9">', [
   '<meta name="author" content="kotaro9">',
   '<meta name="tide-api" content="' + API + '">',
-  '<meta name="description" content="潮汐予測と実測潮位を重ねて表示する釣り人向けアプリ">',
+  '<meta name="description" content="' + DESCRIPTION + '">',
+  '<meta property="og:title" content="' + NAME + '">',
+  '<meta property="og:description" content="' + DESCRIPTION + '">',
+  '<meta property="og:type" content="website">',
+  '<meta property="og:url" content="' + SITE + '">',
+  '<meta property="og:image" content="' + SITE + 'og-image.png">',
+  '<meta property="og:image:width" content="1200">',
+  '<meta property="og:image:height" content="630">',
+  '<meta name="twitter:card" content="summary_large_image">',
   '<meta name="theme-color" content="#f4f4f2" media="(prefers-color-scheme: light)">',
   '<meta name="theme-color" content="#111110" media="(prefers-color-scheme: dark)">',
   '<meta name="apple-mobile-web-app-capable" content="yes">',
@@ -40,7 +49,7 @@ fs.writeFileSync(path.join(OUT, 'index.html'), html);
 const ver = /APP_VERSION = '([\d.]+)', APP_DATE = '([\d-]+)'/.exec(html);
 if (!ver) throw new Error('APP_VERSION が見つかりません');
 fs.writeFileSync(path.join(OUT, 'version.json'), JSON.stringify({ version: ver[1], date: ver[2] }) + '\n');
-['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png'].forEach(f => fs.copyFileSync(path.join(ROOT, f), path.join(OUT, f)));
+['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'og-image.png'].forEach(f => fs.copyFileSync(path.join(ROOT, f), path.join(OUT, f)));
 fs.writeFileSync(path.join(OUT, 'manifest.webmanifest'), JSON.stringify({
   name: NAME,
   short_name: NAME,
