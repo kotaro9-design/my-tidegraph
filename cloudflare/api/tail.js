@@ -67,6 +67,24 @@ function __siteOf(u) {
 // 取得の時間切れより長く残っているときは、一覧から外して自分で取り直す
 const __INFLIGHT = new Map();
 const INFLIGHT_STALE_MS = 15000;   // KV（3秒）＋取得の時間切れ（10秒）より長い
+// 海上保安庁に拒否（403）されたら、しばらく取りに行かない（全拠点で KV を通じて共有）。休んでいる間は「データなし」として扱う
+const JCG_URL = /^https:\/\/www1\.kaiho\.mlit\.go\.jp\//, JCG_PAUSE_S = 3600, JCG_PAUSE_KEY = 'pause:jcg';
+let __jcgUntil = 0;
+async function __jcgPaused(env) {
+  if (Date.now() < __jcgUntil) return true;
+  if (!env.CACHE) return false;
+  try {
+    const until = +(await __within(env.CACHE.get(JCG_PAUSE_KEY), KV_TIMEOUT_MS)) || 0;
+    if (Date.now() < until) { __jcgUntil = until; return true; }
+  } catch (e) { /* KV が使えないときは取りに行く */ }
+  return false;
+}
+function __jcgPause(env, stat) {
+  if (Date.now() < __jcgUntil) return;
+  __jcgUntil = Date.now() + JCG_PAUSE_S * 1000;
+  monQuality_('jcg_paused');
+  if (env.CACHE) stat.waits.push(env.CACHE.put(JCG_PAUSE_KEY, String(__jcgUntil), { expirationTtl: JCG_PAUSE_S }).catch(() => {}));
+}
 // 1件取る。KV（共有）→ 相手サイトの順。404 は null、失敗は例外
 function __get(u, env, stat) {
   const k = (__ttlFor(u).key || u);
@@ -98,6 +116,7 @@ async function __get1(u, env, stat) {
       if (hit != null) { stat.kv++; return hit === '__404__' ? null : hit; }
     } catch (e) { /* KV が使えない・遅いときも続ける */ }
   }
+  if (JCG_URL.test(u) && await __jcgPaused(env)) return null;
   const host = __siteOf(u);
   // 時間切れは本文の読み込みも含めて打ち切る（signal は本文にも効く）
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
@@ -119,7 +138,7 @@ async function __get1(u, env, stat) {
     if (c.kv && env.CACHE) stat.waits.push(env.CACHE.put(kvKey, '__404__', { expirationTtl: Math.max(60, Math.min(c.ttl, 300)) }).catch(() => {}));
     return null;
   }
-  if (!res.ok) { monFailHost_(u, res.status); throw new Error('取得失敗 ' + res.status); }
+  if (!res.ok) { monFailHost_(u, res.status); if (res.status === 403 && JCG_URL.test(u)) __jcgPause(env, stat); throw new Error('取得失敗 ' + res.status); }
   let t;
   try { t = await res.text(); } catch (e) { monFailHost_(u, 'timeout'); throw e; }
   if (c.kv && env.CACHE && t.length < 20 * 1024 * 1024) stat.waits.push(env.CACHE.put(kvKey, t, { expirationTtl: Math.max(60, c.ttl) }).catch(() => {}));
@@ -143,7 +162,9 @@ async function __runBatch(calls, ev, env, stat) {
       const id = String(c[0]).slice(0, 20), name = c[1], args = c[2];
       if (!Object.prototype.hasOwnProperty.call(api, name) || (args != null && !Array.isArray(args))) { done[id] = { error: '不正な呼び出しです' }; return false; }
       // ここで取ったデータは信頼できるので共有キャッシュに入れてよい
-      PRE = pre; PRE_TRUST = {}; Object.keys(pre).forEach(u => { PRE_TRUST[u] = true; }); FROM_PRE = false; PROXY_ON = false;
+      PRE = pre; PRE_TRUST = {}; Object.keys(pre).forEach(u => { PRE_TRUST[u] = true; }); FROM_PRE = false;
+      // Workers は自分で取るので「中継に対応した画面」として扱う（false だと、取得の失敗がすべて「古い画面」と判定される）
+      PROXY_ON = true;
       // 処理時間は、まとめた呼び出しの開始からこの処理が終わるまで（外部サイトの取得を待った時間を含む）。
       // Workers では取得などを待っていない間は時計が進まないので、1回分の計算だけを測ると 0 になる
       try {
